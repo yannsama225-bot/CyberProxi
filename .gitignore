@@ -1,0 +1,17 @@
+# Dépendances & outils locaux
+node_modules/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Environnements & secrets locaux
+.env
+.env.local
+.env.*.local
+*.key
+serviceAccountKey.json
+
+# Logs & cache
+*.log
+.firebase/
+.vercel/

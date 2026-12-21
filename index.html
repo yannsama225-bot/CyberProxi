@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="CyberProxi — Trouvez facilement un cybercafé ouvert près de chez vous à Bouaké et partout en Côte d'Ivoire." />
+  <meta name="theme-color" content="#1D5FBF" />
+  <title>CyberProxi — Cybercafés près de vous (Bouaké · CI)</title>
+
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+
+  <!-- Leaflet (cartographie gratuite OpenStreetMap) — bascule proprement en carte SVG locale si hors ligne -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+    defer
+  ></script>
+
+  <!-- Feuilles de style CyberProxi -->
+  <link rel="stylesheet" href="./css/styles.css" />
+  <link rel="stylesheet" href="./css/components.css" />
+</head>
+<body>
+  <!-- Bandeau discret : Mode Démo local vs Firebase réel -->
+  <div id="mode-banner" class="mode-banner" role="status"></div>
+
+  <!-- En-tête principal -->
+  <header id="site-header" class="site-header"></header>
+
+  <!-- Contenu dynamique des 8 écrans -->
+  <main id="app-main" tabindex="-1">
+    <div class="container section" style="text-align:center;color:#64748b">
+      Chargement de CyberProxi…
+    </div>
+  </main>
+
+  <!-- Pied de page -->
+  <footer id="site-footer" class="site-footer"></footer>
+
+  <!-- Navigation mobile fixée en bas -->
+  <nav id="bottom-nav" class="bottom-nav" aria-label="Navigation mobile"></nav>
+
+  <!-- Application ES Modules -->
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

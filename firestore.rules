@@ -1,0 +1,187 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // FONCTIONS UTILITAIRES DE SÉCURITÉ
+    // =========================================================================
+
+    // L'utilisateur est-il connecté via Firebase Authentication ?
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Est-ce le propriétaire du document utilisateur ?
+    function isUser(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Lire le profil utilisateur courant dans Firestore (rôle stocké côté serveur)
+    function currentUserDoc() {
+      return get(/databases/$(database)/documents/utilisateurs/$(request.auth.uid)).data;
+    }
+
+    // L'utilisateur connecté est-il administrateur ?
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/utilisateurs/$(request.auth.uid))
+        && currentUserDoc().role == 'admin'
+        && currentUserDoc().actif != false;
+    }
+
+    // Champs obligatoires d'une fiche cybercafé avant création/modification
+    function hasValidCyberFields(data) {
+      return data.nom is string && data.nom.size() >= 2 && data.nom.size() <= 120
+        && data.quartier is string && data.quartier.size() >= 2 && data.quartier.size() <= 80
+        && data.ville is string && data.ville.size() >= 2 && data.ville.size() <= 80
+        && data.categorie == 'cybercafe'
+        && data.latitude is number && data.latitude >= 4.0 && data.latitude <= 11.0
+        && data.longitude is number && data.longitude >= -9.0 && data.longitude <= -2.0
+        && data.positionVerifiee == true
+        && data.services is list && data.services.size() >= 1;
+    }
+
+    // =========================================================================
+    // TABLE : UTILISATEUR (collection: utilisateurs)
+    // =========================================================================
+    // - Lecture : l'utilisateur lit son propre profil, l'admin lit tout.
+    // - Création : un utilisateur crée son propre profil uniquement avec role = 'proprietaire'
+    //   (impossible de s'auto-promouvoir admin !). L'admin peut créer un compte interne.
+    // - Mise à jour : l'utilisateur modifie son nom/téléphone sans jamais changer son rôle.
+    // - Suppression : admin uniquement.
+    match /utilisateurs/{userId} {
+      allow read: if isUser(userId) || isAdmin();
+
+      allow create: if isAdmin() || (
+        isUser(userId)
+        && request.resource.data.role == 'proprietaire'
+        && request.resource.data.estCompteInterne == false
+        && request.resource.data.actif == true
+      );
+
+      allow update: if isAdmin() || (
+        isUser(userId)
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.estCompteInterne == resource.data.estCompteInterne
+        && request.resource.data.actif == resource.data.actif
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // TABLE : SERVICE (collection: services)
+    // =========================================================================
+    // - Lecture : publique (visiteurs, propriétaires, admins).
+    // - Écriture : admin uniquement.
+    match /services/{serviceId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // =========================================================================
+    // TABLE : CYBER (collection: cybers)
+    // =========================================================================
+    // - Lecture :
+    //   * Tout le monde (visiteur) lit les fiches au statut 'publie'
+    //   * Le propriétaire lit ses propres fiches (même en attente / refusées / suspendues)
+    //   * L'admin lit toutes les fiches
+    // - Création :
+    //   * Propriétaire : crée une fiche liée à son uid, obligatoirement 'en_attente'
+    //   * Admin : crée une fiche (ex: compte responsable interne), peut publier directement
+    // - Mise à jour :
+    //   * Propriétaire : modifie sa fiche MAIS ne peut PAS s'auto-valider ('publie'),
+    //     ni transférer la propriété à quelqu'un d'autre. Toute modif remet 'en_attente'.
+    //   * Admin : validation, refus, suspension, transfert de propriétaire.
+    // - Suppression : propriétaire (sa propre fiche) ou admin.
+    match /cybers/{cyberId} {
+      allow read: if resource.data.statut == 'publie'
+        || (isSignedIn() && resource.data.proprietaireId == request.auth.uid)
+        || isAdmin();
+
+      allow create: if (isAdmin() && hasValidCyberFields(request.resource.data))
+        || (
+          isSignedIn()
+          && request.resource.data.proprietaireId == request.auth.uid
+          && request.resource.data.statut == 'en_attente'
+          && hasValidCyberFields(request.resource.data)
+        );
+
+      allow update: if (isAdmin() && hasValidCyberFields(request.resource.data))
+        || (
+          isSignedIn()
+          && resource.data.proprietaireId == request.auth.uid
+          && request.resource.data.proprietaireId == resource.data.proprietaireId
+          && request.resource.data.statut == 'en_attente'
+          && hasValidCyberFields(request.resource.data)
+        );
+
+      allow delete: if isAdmin()
+        || (isSignedIn() && resource.data.proprietaireId == request.auth.uid);
+    }
+
+    // =========================================================================
+    // TABLES : CYBER_SERVICE & HORAIRE (collections de liaison fidèles au MLD)
+    // =========================================================================
+    // Note : en V1 les services et horaires sont aussi embarqués dans chaque
+    // document `cybers` pour réduire les lectures Firestore (plan Spark gratuit).
+    // Si tu utilises ces collections séparées, seul le propriétaire du cyber
+    // (ou l'admin) peut les modifier.
+    function ownsCyberById(cyberId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/cybers/$(cyberId))
+        && get(/databases/$(database)/documents/cybers/$(cyberId)).data.proprietaireId == request.auth.uid;
+    }
+
+    match /cyber_services/{docId} {
+      allow read: if true;
+      allow create, update: if isAdmin() || ownsCyberById(request.resource.data.cyberId);
+      allow delete: if isAdmin() || ownsCyberById(resource.data.cyberId);
+    }
+
+    match /horaires/{docId} {
+      allow read: if true;
+      allow create, update: if isAdmin() || ownsCyberById(request.resource.data.cyberId);
+      allow delete: if isAdmin() || ownsCyberById(resource.data.cyberId);
+    }
+
+    // =========================================================================
+    // TABLE : SIGNALEMENT (collection: signalements)
+    // =========================================================================
+    // - Création : utilisateur CONNECTÉ uniquement (décision validée V1).
+    //   Statut initial forcé à 'nouveau' et auteurId forcé à request.auth.uid.
+    // - Lecture : admin (modération) ou auteur du signalement (son historique).
+    // - Mise à jour / Suppression : admin uniquement.
+    match /signalements/{sigId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && resource.data.auteurId == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && request.resource.data.auteurId == request.auth.uid
+        && request.resource.data.statut == 'nouveau'
+        && request.resource.data.motif is string
+        && request.resource.data.motif.size() >= 3
+        && request.resource.data.cyberId is string;
+
+      allow update, delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // TABLE : HISTORIQUE_ACTION (collection: historique_actions)
+    // =========================================================================
+    // - Journal d'audit immuable : seul l'admin peut lire et ajouter.
+    // - Interdit de modifier ou supprimer un log d'historique !
+    match /historique_actions/{logId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // BLOCAGE PAR DÉFAUT (principe du moindre privilège)
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

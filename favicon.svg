@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Fond arrondi blanc avec fine bordure ardoise -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+  <!-- Écran d'ordinateur (contour bleu accent modéré) -->
+  <rect x="10" y="12" width="44" height="31" rx="5" fill="#EFF6FF" stroke="#1D5FBF" stroke-width="3.2"/>
+  <!-- Pied de l'écran -->
+  <path d="M26 43L24 50H40L38 43" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="20" y1="50" x2="44" y2="50" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- Repère de localisation (pin GPS) à l'intérieur de l'écran -->
+  <path d="M32 17C27.58 17 24 20.58 24 25C24 30.6 32 38 32 38C32 38 40 30.6 40 25C40 20.58 36.42 17 32 17Z" fill="#1D5FBF"/>
+  <circle cx="32" cy="24.8" r="3.2" fill="#FFFFFF"/>
+</svg>
