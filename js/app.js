@@ -39,11 +39,14 @@ function renderShellHeader(route) {
   const isAdmin = route.segments[0] === "admin";
   const isAuth = route.segments[0] === "connexion";
 
-  // Bandeau discret d'information sur le mode actif
+  // Bandeau d'information sur le mode actif :
+  // - Firebase connecté (mode normal) : on le CACHE, les visiteurs n'ont pas à le voir.
+  // - Mode démo local : on l'AFFICHE, pour ne jamais confondre démo et vraies données.
   if (IS_LIVE_FIREBASE) {
-    banner.className = "mode-banner live";
-    banner.innerHTML = `<strong>Firebase connecté</strong> · Données en temps réel (plan Spark gratuit)`;
+    banner.innerHTML = "";
+    banner.style.display = "none";
   } else {
+    banner.style.display = "";
     banner.className = "mode-banner";
     banner.innerHTML = `
       <span><strong>Mode Démo local</strong> — Configure tes clés dans <code>js/firebase-config.js</code> pour activer Firebase.</span>
