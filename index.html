@@ -9,17 +9,11 @@
 
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
 
-  <!-- Leaflet (cartographie gratuite OpenStreetMap) — bascule proprement en carte SVG locale si hors ligne -->
-  <link
-    rel="stylesheet"
-    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-    crossorigin=""
-  />
-  <script
-    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-    crossorigin=""
-    defer
-  ></script>
+  <!-- Leaflet 1.9.4 (cartographie gratuite OpenStreetMap), hébergé dans notre propre dossier
+       vendor/leaflet : plus de dépendance à un site externe (sécurité + fonctionne mieux hors ligne).
+       L'appli bascule proprement en carte SVG locale si la carte ne charge pas. -->
+  <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
+  <script src="./vendor/leaflet/leaflet.js" defer></script>
 
   <!-- Feuilles de style CyberProxi -->
   <link rel="stylesheet" href="./css/styles.css" />

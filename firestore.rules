@@ -30,41 +30,84 @@ service cloud.firestore {
         && currentUserDoc().actif != false;
     }
 
-    // Champs obligatoires d'une fiche cybercafé avant création/modification
+    // L'adresse e-mail donnée est-elle bien celle du compte connecté ?
+    // (empêche d'écrire l'e-mail de quelqu'un d'autre dans un document)
+    function isOwnEmail(email) {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && email is string
+        && email.lower() == request.auth.token.email.lower();
+    }
+
+    // Vérifie une fiche cybercafé : champs autorisés, types et longueurs.
+    // Tout champ non listé ici est REFUSÉ (liste blanche).
     function hasValidCyberFields(data) {
-      return data.nom is string && data.nom.size() >= 2 && data.nom.size() <= 120
+      return data.keys().hasOnly([
+          'proprietaireId', 'proprietaireNom', 'nom', 'categorie', 'description',
+          'ville', 'quartier', 'adresse', 'latitude', 'longitude', 'positionVerifiee',
+          'telephone', 'whatsapp', 'emailContact', 'nombrePostes', 'connexion',
+          'tarifHeure', 'statut', 'motifRefus', 'services', 'horaires',
+          'creeParAdmin', 'creeLe', 'modifieLe', 'valideLe', 'validePar'
+        ])
+        // --- Champs obligatoires ---
+        && data.nom is string && data.nom.size() >= 2 && data.nom.size() <= 120
         && data.quartier is string && data.quartier.size() >= 2 && data.quartier.size() <= 80
         && data.ville is string && data.ville.size() >= 2 && data.ville.size() <= 80
         && data.categorie == 'cybercafe'
         && data.latitude is number && data.latitude >= 4.0 && data.latitude <= 11.0
         && data.longitude is number && data.longitude >= -9.0 && data.longitude <= -2.0
         && data.positionVerifiee == true
-        && data.services is list && data.services.size() >= 1;
+        && data.services is list && data.services.size() >= 1 && data.services.size() <= 20
+        && data.statut in ['publie', 'en_attente', 'refuse', 'suspendu']
+        // --- Champs facultatifs : type + longueur maximale ---
+        && data.get('proprietaireNom', '') is string && data.get('proprietaireNom', '').size() <= 120
+        && data.get('description', '') is string && data.get('description', '').size() <= 2000
+        && data.get('adresse', '') is string && data.get('adresse', '').size() <= 200
+        && data.get('telephone', '') is string && data.get('telephone', '').size() <= 30
+        && data.get('whatsapp', '') is string && data.get('whatsapp', '').size() <= 30
+        && data.get('emailContact', '') is string && data.get('emailContact', '').size() <= 120
+        && data.get('connexion', '') is string && data.get('connexion', '').size() <= 80
+        && data.get('motifRefus', '') is string && data.get('motifRefus', '').size() <= 500
+        && (data.get('nombrePostes', null) == null || data.nombrePostes is number)
+        && (data.get('tarifHeure', null) == null || data.tarifHeure is number)
+        && data.horaires is map;
     }
 
     // =========================================================================
     // TABLE : UTILISATEUR (collection: utilisateurs)
     // =========================================================================
     // - Lecture : l'utilisateur lit son propre profil, l'admin lit tout.
-    // - Création : un utilisateur crée son propre profil uniquement avec role = 'proprietaire'
-    //   (impossible de s'auto-promouvoir admin !). L'admin peut créer un compte interne.
-    // - Mise à jour : l'utilisateur modifie son nom/téléphone sans jamais changer son rôle.
+    // - Création : un utilisateur crée UNIQUEMENT son propre profil, avec
+    //   role = 'proprietaire', son vrai e-mail, et sans champ en trop.
+    //   L'admin peut créer un compte interne.
+    // - Mise à jour : l'utilisateur peut modifier seulement son nom et son
+    //   téléphone (jamais son rôle, son e-mail ou son statut).
     // - Suppression : admin uniquement.
     match /utilisateurs/{userId} {
       allow read: if isUser(userId) || isAdmin();
 
       allow create: if isAdmin() || (
         isUser(userId)
+        && request.resource.data.keys().hasOnly(
+             ['uid', 'nom', 'email', 'telephone', 'role', 'estCompteInterne', 'actif', 'creeLe'])
+        && request.resource.data.uid == userId
         && request.resource.data.role == 'proprietaire'
         && request.resource.data.estCompteInterne == false
         && request.resource.data.actif == true
+        && request.resource.data.nom is string
+        && request.resource.data.nom.size() >= 1 && request.resource.data.nom.size() <= 120
+        && request.resource.data.telephone is string
+        && request.resource.data.telephone.size() <= 30
+        && isOwnEmail(request.resource.data.email)
       );
 
       allow update: if isAdmin() || (
         isUser(userId)
-        && request.resource.data.role == resource.data.role
-        && request.resource.data.estCompteInterne == resource.data.estCompteInterne
-        && request.resource.data.actif == resource.data.actif
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nom', 'telephone'])
+        && request.resource.data.nom is string
+        && request.resource.data.nom.size() >= 1 && request.resource.data.nom.size() <= 120
+        && request.resource.data.telephone is string
+        && request.resource.data.telephone.size() <= 30
       );
 
       allow delete: if isAdmin();
@@ -88,11 +131,13 @@ service cloud.firestore {
     //   * Le propriétaire lit ses propres fiches (même en attente / refusées / suspendues)
     //   * L'admin lit toutes les fiches
     // - Création :
-    //   * Propriétaire : crée une fiche liée à son uid, obligatoirement 'en_attente'
-    //   * Admin : crée une fiche (ex: compte responsable interne), peut publier directement
+    //   * Propriétaire : fiche liée à son uid, obligatoirement 'en_attente',
+    //     sans marque de validation ni de motif de refus.
+    //   * Admin : peut créer et publier directement.
     // - Mise à jour :
-    //   * Propriétaire : modifie sa fiche MAIS ne peut PAS s'auto-valider ('publie'),
-    //     ni transférer la propriété à quelqu'un d'autre. Toute modif remet 'en_attente'.
+    //   * Propriétaire : modifie sa fiche MAIS ne peut PAS s'auto-valider, ni
+    //     transférer la propriété, ni toucher aux marques de validation.
+    //     Toute modification remet la fiche 'en_attente'.
     //   * Admin : validation, refus, suspension, transfert de propriétaire.
     // - Suppression : propriétaire (sa propre fiche) ou admin.
     match /cybers/{cyberId} {
@@ -105,6 +150,10 @@ service cloud.firestore {
           isSignedIn()
           && request.resource.data.proprietaireId == request.auth.uid
           && request.resource.data.statut == 'en_attente'
+          && request.resource.data.get('creeParAdmin', false) == false
+          && request.resource.data.get('valideLe', null) == null
+          && request.resource.data.get('validePar', null) == null
+          && request.resource.data.get('motifRefus', '') == ''
           && hasValidCyberFields(request.resource.data)
         );
 
@@ -114,6 +163,11 @@ service cloud.firestore {
           && resource.data.proprietaireId == request.auth.uid
           && request.resource.data.proprietaireId == resource.data.proprietaireId
           && request.resource.data.statut == 'en_attente'
+          && request.resource.data.get('creeParAdmin', null) == resource.data.get('creeParAdmin', null)
+          && request.resource.data.get('creeLe', null) == resource.data.get('creeLe', null)
+          && request.resource.data.get('valideLe', null) == resource.data.get('valideLe', null)
+          && request.resource.data.get('validePar', null) == resource.data.get('validePar', null)
+          && request.resource.data.get('motifRefus', '') == ''
           && hasValidCyberFields(request.resource.data)
         );
 
@@ -121,36 +175,17 @@ service cloud.firestore {
         || (isSignedIn() && resource.data.proprietaireId == request.auth.uid);
     }
 
-    // =========================================================================
-    // TABLES : CYBER_SERVICE & HORAIRE (collections de liaison fidèles au MLD)
-    // =========================================================================
-    // Note : en V1 les services et horaires sont aussi embarqués dans chaque
-    // document `cybers` pour réduire les lectures Firestore (plan Spark gratuit).
-    // Si tu utilises ces collections séparées, seul le propriétaire du cyber
-    // (ou l'admin) peut les modifier.
-    function ownsCyberById(cyberId) {
-      return isSignedIn()
-        && exists(/databases/$(database)/documents/cybers/$(cyberId))
-        && get(/databases/$(database)/documents/cybers/$(cyberId)).data.proprietaireId == request.auth.uid;
-    }
-
-    match /cyber_services/{docId} {
-      allow read: if true;
-      allow create, update: if isAdmin() || ownsCyberById(request.resource.data.cyberId);
-      allow delete: if isAdmin() || ownsCyberById(resource.data.cyberId);
-    }
-
-    match /horaires/{docId} {
-      allow read: if true;
-      allow create, update: if isAdmin() || ownsCyberById(request.resource.data.cyberId);
-      allow delete: if isAdmin() || ownsCyberById(resource.data.cyberId);
-    }
+    // NOTE : les collections `cyber_services` et `horaires` ont été supprimées
+    // des règles. L'application ne s'en sert pas (services et horaires sont
+    // intégrés dans chaque document `cybers`), donc elles sont refusées par
+    // le blocage par défaut en bas du fichier.
 
     // =========================================================================
     // TABLE : SIGNALEMENT (collection: signalements)
     // =========================================================================
     // - Création : utilisateur CONNECTÉ uniquement (décision validée V1).
-    //   Statut initial forcé à 'nouveau' et auteurId forcé à request.auth.uid.
+    //   Statut initial forcé à 'nouveau', auteurId et e-mail forcés à ceux du
+    //   compte connecté, fiche signalée obligatoirement existante.
     // - Lecture : admin (modération) ou auteur du signalement (son historique).
     // - Mise à jour / Suppression : admin uniquement.
     match /signalements/{sigId} {
@@ -158,11 +193,26 @@ service cloud.firestore {
         || (isSignedIn() && resource.data.auteurId == request.auth.uid);
 
       allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(
+             ['cyberId', 'cyberNom', 'auteurId', 'auteurEmail', 'motif', 'details',
+              'statut', 'noteAdmin', 'creeLe', 'traiteLe', 'traitePar'])
         && request.resource.data.auteurId == request.auth.uid
+        && isOwnEmail(request.resource.data.auteurEmail)
         && request.resource.data.statut == 'nouveau'
+        && request.resource.data.get('noteAdmin', '') == ''
+        && request.resource.data.get('traiteLe', null) == null
+        && request.resource.data.get('traitePar', null) == null
         && request.resource.data.motif is string
         && request.resource.data.motif.size() >= 3
-        && request.resource.data.cyberId is string;
+        && request.resource.data.motif.size() <= 200
+        && request.resource.data.get('details', '') is string
+        && request.resource.data.get('details', '').size() <= 2000
+        && request.resource.data.get('cyberNom', '') is string
+        && request.resource.data.get('cyberNom', '').size() <= 200
+        && request.resource.data.cyberId is string
+        && request.resource.data.cyberId.size() >= 1
+        && request.resource.data.cyberId.size() <= 100
+        && exists(/databases/$(database)/documents/cybers/$(request.resource.data.cyberId));
 
       allow update, delete: if isAdmin();
     }

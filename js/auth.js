@@ -65,7 +65,7 @@ export async function initAuth() {
             role: "proprietaire",
             estCompteInterne: false,
             actif: true,
-            creeLe: new Date().toISOString()
+            creeLe: creationIso(fbUser)
           };
           await upsertUserProfile(profile);
         }
@@ -130,7 +130,7 @@ export async function signInWithEmail(email, password) {
         role: "proprietaire",
         estCompteInterne: false,
         actif: true,
-        creeLe: new Date().toISOString()
+        creeLe: creationIso(cred.user)
       };
       await upsertUserProfile(profile);
     }
@@ -140,6 +140,18 @@ export async function signInWithEmail(email, password) {
   } catch (err) {
     throw new Error(mapAuthError(err));
   }
+}
+
+/**
+ * Date de création du compte, lue sur le compte Firebase Authentication.
+ * On l'utilise partout où on crée le profil Firestore : ainsi, si deux écritures
+ * du même profil se croisent (connexion automatique + inscription), elles
+ * contiennent exactement la même valeur et les règles de sécurité les acceptent.
+ */
+function creationIso(fbUser) {
+  const t = fbUser && fbUser.metadata && fbUser.metadata.creationTime;
+  const d = t ? new Date(t) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toISOString() : new Date().toISOString();
 }
 
 /** Inscription d'un nouveau propriétaire / utilisateur (role = 'proprietaire'). */
@@ -189,7 +201,7 @@ export async function registerAccount({ nom, email, telephone, password }) {
       role: "proprietaire",
       estCompteInterne: false,
       actif: true,
-      creeLe: new Date().toISOString()
+      creeLe: creationIso(cred.user)
     };
     await upsertUserProfile(profile);
     currentUser = profile;
